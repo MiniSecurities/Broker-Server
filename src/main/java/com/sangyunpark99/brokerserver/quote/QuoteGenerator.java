@@ -27,6 +27,7 @@ public class QuoteGenerator {
 
     private final QuoteStreamService quoteStreamService;
     private final ScheduledExecutorService scheduledExecutor;
+    private final QuoteEpochProvider quoteEpochProvider;
 
     private final Map<String, AtomicReference<BigDecimal>> prices = new ConcurrentHashMap<>(
             Map.of("035720", new AtomicReference<>(new BigDecimal("100000")))
@@ -55,7 +56,7 @@ public class QuoteGenerator {
             }
             price.set(next);
 
-            Quote quote = new Quote(sequence.incrementAndGet(), symbol, next, LocalDateTime.now());
+            Quote quote = new Quote(quoteEpochProvider.current(), sequence.incrementAndGet(), symbol, next, LocalDateTime.now());
             quoteStreamService.broadcast(quote);
         } catch (Exception e) {
             log.error("[error] {}", e.getMessage());
