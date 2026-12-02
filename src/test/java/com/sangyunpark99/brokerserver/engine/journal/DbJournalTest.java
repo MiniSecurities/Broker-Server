@@ -1,6 +1,7 @@
 package com.sangyunpark99.brokerserver.engine.journal;
 
 import com.sangyunpark99.brokerserver.engine.CancelRecord;
+import com.sangyunpark99.brokerserver.engine.CommandRecord;
 import com.sangyunpark99.brokerserver.engine.OrderRecord;
 import com.sangyunpark99.brokerserver.engine.OrderType;
 import org.junit.jupiter.api.AfterEach;
@@ -12,6 +13,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -74,5 +77,18 @@ class DbJournalTest {
         JournalEntity saved = journalEntityRepository.findById(2L).orElseThrow();
         assertThat(saved.getOrderId()).isEqualTo("B");
         assertThat(saved.getPrice()).isEqualTo(10_000L);
+    }
+
+    @Test
+    @DisplayName("저장한 기록을 번호 순서대로 다시 읽는다")
+    void readsAllInSequenceOrder() {
+        dbJournal.append(new OrderRecord(1, "035720", OrderType.SELL, 10_000, 10, "S-1"));
+        dbJournal.append(new CancelRecord(2, "S-1"));
+
+        List<CommandRecord> records = dbJournal.readAll();
+
+        assertThat(records).containsExactly(
+                new OrderRecord(1, "035720", OrderType.SELL, 10_000, 10, "S-1"),
+                new CancelRecord(2, "S-1"));
     }
 }
