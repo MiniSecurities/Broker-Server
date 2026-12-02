@@ -15,8 +15,9 @@ public class QueuedEngine implements MatchingEngine, AutoCloseable {
     private volatile boolean closed;
 
     public QueuedEngine(OrderBook orderBook, Journal journal) {
+        long lastSequence = replay(orderBook, journal.readAll());
         this.queue = new ArrayBlockingQueue<>(1000);
-        this.queueEngineWorker = new QueueEngineWorker(queue, orderBook, journal);
+        this.queueEngineWorker = new QueueEngineWorker(queue, orderBook, journal, lastSequence);
         this.workerThread = new Thread(this.queueEngineWorker, "matching-engine-worker");
         workerThread.start();
     }
@@ -68,5 +69,24 @@ public class QueuedEngine implements MatchingEngine, AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private static long replay(OrderBook orderBook, List<CommandRecord> records) {
+        long expected = 1;
+
+        for (CommandRecord record : records) {
+            if (record.sequence() != expected) {
+                throw new IllegalStateException("저널 번호가 이어지지 않아 호가창을 복구할 수 없습니다. 기대=" + expected + " 실제=" + record.sequence());
+            }
+
+            switch (record) {
+                case OrderRecord o -> orderBook.order(o.toOrder());
+                case CancelRecord c -> orderBook.cancelOrder(c.orderId());
+            }
+
+            expected++;
+        }
+
+        return expected - 1;
     }
 }

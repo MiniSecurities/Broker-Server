@@ -14,7 +14,8 @@ public class QueueEngineWorker implements Runnable{
     private final MatchingEngine orderBook;
     private final Journal journal;
 
-    public QueueEngineWorker(BlockingQueue<Command> blockingQueue, MatchingEngine orderBook, Journal journal) {
+    public QueueEngineWorker(BlockingQueue<Command> blockingQueue, MatchingEngine orderBook, Journal journal, long lastSequence) {
+        this.sequence = lastSequence;
         this.blockingQueue = blockingQueue;
         this.orderBook = orderBook;
         this.journal = journal;
