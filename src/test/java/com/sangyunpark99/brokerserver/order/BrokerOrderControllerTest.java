@@ -1,5 +1,7 @@
 package com.sangyunpark99.brokerserver.order;
 
+import com.sangyunpark99.brokerserver.engine.journal.JournalEntityRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +17,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 class BrokerOrderControllerTest {
+
+    @Autowired
+    private JournalEntityRepository journalEntityRepository;
+
+    @BeforeEach
+    void clearJournal() {
+        journalEntityRepository.deleteAllInBatch();
+    }
 
     @Autowired
     private MockMvc mockMvc;

@@ -1,5 +1,7 @@
 package com.sangyunpark99.brokerserver.fill;
 
+import com.sangyunpark99.brokerserver.engine.OrderType;
+import com.sangyunpark99.brokerserver.engine.journal.JournalEntityRepository;
 import com.sangyunpark99.brokerserver.fill.repository.FillRepository;
 import com.sangyunpark99.brokerserver.order.client.FillNotification;
 import com.sangyunpark99.brokerserver.order.client.TradeServerClient;
@@ -25,6 +27,14 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest
 class FillRecoveryTest {
+
+    @Autowired
+    private JournalEntityRepository journalEntityRepository;
+
+    @BeforeEach
+    void clearJournal() {
+        journalEntityRepository.deleteAllInBatch();
+    }
 
     private static final long QUANTITY = 1_000_000L;
 
@@ -60,26 +70,25 @@ class FillRecoveryTest {
     }
 
     @Test
-    @DisplayName("접수 직후 체결 계획 전부가 DB에 SCHEDULED로 남고, 스케줄러가 DB만 보고 끝까지 체결·통보한다")
+    @DisplayName("매수와 매도가 체결되면 양쪽 Fill이 DB에 SCHEDULED로 남고, 스케줄러가 DB만 보고 끝까지 통보한다")
     void planIsDurableAndSchedulerFinishesIt() throws InterruptedException {
-        orderFillService.accept(new BrokerOrderRequest(7L, "AAPL", QUANTITY, new BigDecimal("200"), null));
+        orderFillService.accept(new BrokerOrderRequest(1L, "035720", QUANTITY, new BigDecimal("200"), OrderType.SELL));
+        orderFillService.accept(new BrokerOrderRequest(2L, "035720", QUANTITY, new BigDecimal("200"), OrderType.BUY));
 
         List<Fill> plan = fillRepository.findAll();
-        assertThat(plan).isNotEmpty();
+        assertThat(plan).hasSize(2);
         assertThat(plan).allSatisfy(fill -> assertThat(fill.getStatus()).isEqualTo(FillStatus.SCHEDULED));
-        assertThat(plan.stream().mapToLong(Fill::getQuantity).sum()).isEqualTo(QUANTITY);
+        assertThat(plan).extracting(Fill::getOrderId).containsExactlyInAnyOrder(1L, 2L);
+        assertThat(plan).allSatisfy(fill -> assertThat(fill.getQuantity()).isEqualTo(QUANTITY));
 
         awaitAllSent();
 
         List<Fill> fills = fillRepository.findAll();
-        assertThat(fills).hasSize(plan.size());
         assertThat(fills).allSatisfy(fill -> assertThat(fill.getStatus()).isEqualTo(FillStatus.SENT));
 
         ArgumentCaptor<FillNotification> sent = ArgumentCaptor.forClass(FillNotification.class);
         verify(tradeServerClient, atLeastOnce()).sendFill(sent.capture());
         assertThat(sent.getAllValues()).extracting(FillNotification::fillId)
                 .containsAll(plan.stream().map(Fill::getFillId).toList());
-        assertThat(sent.getAllValues().stream().distinct().mapToLong(FillNotification::fillQuantity).sum())
-                .isEqualTo(QUANTITY);
     }
 }

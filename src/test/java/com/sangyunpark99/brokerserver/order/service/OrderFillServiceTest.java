@@ -1,76 +1,89 @@
 package com.sangyunpark99.brokerserver.order.service;
 
+import com.sangyunpark99.brokerserver.engine.MatchingEngine;
+import com.sangyunpark99.brokerserver.engine.Order;
+import com.sangyunpark99.brokerserver.engine.OrderType;
+import com.sangyunpark99.brokerserver.engine.Trade;
 import com.sangyunpark99.brokerserver.fill.Fill;
 import com.sangyunpark99.brokerserver.fill.FillStatus;
 import com.sangyunpark99.brokerserver.fill.repository.FillRepository;
 import com.sangyunpark99.brokerserver.order.controller.dto.BrokerOrderRequest;
-import com.sangyunpark99.brokerserver.order.utils.FillPricePicker;
-import com.sangyunpark99.brokerserver.order.utils.FillQuantitySplitter;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
-import java.time.Duration;
-import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 class OrderFillServiceTest {
 
+    private final MatchingEngine matchingEngine = mock(MatchingEngine.class);
     private final FillRepository fillRepository = mock(FillRepository.class);
-    private final OrderFillService service = new OrderFillService(
-            new FillQuantitySplitter(), new FillPricePicker(), fillRepository);
+    private final OrderFillService service = new OrderFillService(matchingEngine, fillRepository);
 
-    @BeforeEach
-    void setUp() {
-        when(fillRepository.save(any(Fill.class))).thenAnswer(invocation -> invocation.getArgument(0));
-    }
-
+    @SuppressWarnings("unchecked")
     private List<Fill> savedFills() {
-        ArgumentCaptor<Fill> saved = ArgumentCaptor.forClass(Fill.class);
-        verify(fillRepository, atLeastOnce()).save(saved.capture());
-        return saved.getAllValues();
+        ArgumentCaptor<List<Fill>> saved = ArgumentCaptor.forClass(List.class);
+        verify(fillRepository).saveAll(saved.capture());
+        return saved.getValue();
     }
 
     @Test
-    @DisplayName("주문을 받으면 체결 계획을 모두 SCHEDULED로 바로 저장한다")
-    void savesWholePlanAsScheduled() {
-        BigDecimal limitPrice = new BigDecimal("200");
+    @DisplayName("주문을 엔진에 넘길 때 매수/매도, 가격, 수량, 주문 ID를 엔진 형식으로 바꾼다")
+    void convertsRequestToEngineOrder() {
+        when(matchingEngine.order(any())).thenReturn(List.of());
 
-        service.accept(new BrokerOrderRequest(7L, "AAPL", 10L, limitPrice, null));
+        service.accept(new BrokerOrderRequest(7L, "035720", 10L, new BigDecimal("100000.0000"), OrderType.SELL));
+
+        ArgumentCaptor<Order> sent = ArgumentCaptor.forClass(Order.class);
+        verify(matchingEngine).order(sent.capture());
+        Order order = sent.getValue();
+        assertThat(order.getOrderType()).isEqualTo(OrderType.SELL);
+        assertThat(order.getPrice()).isEqualTo(100_000L);
+        assertThat(order.getCount()).isEqualTo(10);
+        assertThat(order.getOrderId()).isEqualTo("7");
+    }
+
+    @Test
+    @DisplayName("체결이 없으면 Fill을 저장하지 않는다")
+    void noTradeNoFill() {
+        when(matchingEngine.order(any())).thenReturn(List.of());
+
+        service.accept(new BrokerOrderRequest(7L, "035720", 10L, new BigDecimal("100000"), OrderType.BUY));
+
+        verify(fillRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("체결 하나마다 매수 주문과 매도 주문의 Fill을 하나씩 SCHEDULED로 저장한다")
+    void savesFillForBothSides() {
+        when(matchingEngine.order(any())).thenReturn(List.of(
+                new Trade("7", "3", 99_900L, 4),
+                new Trade("7", "5", 100_000L, 6)));
+
+        service.accept(new BrokerOrderRequest(7L, "035720", 10L, new BigDecimal("100000"), OrderType.BUY));
 
         List<Fill> fills = savedFills();
-        assertThat(fills).allSatisfy(fill -> {
-            assertThat(fill.getOrderId()).isEqualTo(7L);
-            assertThat(fill.getStatus()).isEqualTo(FillStatus.SCHEDULED);
-            assertThat(fill.getPrice()).isLessThanOrEqualTo(limitPrice);
-            assertThat(fill.getPrice().signum()).isPositive();
-        });
-        assertThat(fills.stream().mapToLong(Fill::getQuantity).sum()).isEqualTo(10L);
+        assertThat(fills).hasSize(4);
+        assertThat(fills).extracting(Fill::getOrderId).containsExactly(7L, 3L, 7L, 5L);
+        assertThat(fills).extracting(Fill::getQuantity).containsExactly(4L, 4L, 6L, 6L);
+        assertThat(fills).extracting(Fill::getPrice).usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("99900"), new BigDecimal("99900"), new BigDecimal("100000"), new BigDecimal("100000"));
+        assertThat(fills).allSatisfy(fill -> assertThat(fill.getStatus()).isEqualTo(FillStatus.SCHEDULED));
         assertThat(fills).extracting(Fill::getFillId).doesNotHaveDuplicates();
     }
 
     @Test
-    @DisplayName("체결 예정 시각은 접수 시각부터 0.5초 간격으로 정해진다")
-    void fillAtIsEveryHalfSecond() {
-        LocalDateTime before = LocalDateTime.now();
+    @DisplayName("소수점이 있는 가격은 거절한다")
+    void rejectsFractionalPrice() {
+        assertThatThrownBy(() -> service.accept(new BrokerOrderRequest(7L, "035720", 10L, new BigDecimal("100000.5"), OrderType.BUY)))
+                .isInstanceOf(ArithmeticException.class);
 
-        service.accept(new BrokerOrderRequest(7L, "AAPL", 1000L, new BigDecimal("200"), null));
-
-        LocalDateTime after = LocalDateTime.now();
-        List<Fill> fills = savedFills();
-        assertThat(fills.get(0).getFillAt()).isBetween(before.plusNanos(500_000_000), after.plusNanos(500_000_000));
-        for (int i = 1; i < fills.size(); i++) {
-            assertThat(Duration.between(fills.get(i - 1).getFillAt(), fills.get(i).getFillAt()))
-                    .isEqualTo(Duration.ofMillis(500));
-        }
+        verify(matchingEngine, never()).order(any());
     }
 }
