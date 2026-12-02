@@ -45,7 +45,7 @@ class OrderFillServiceTest {
     void savesWholePlanAsScheduled() {
         BigDecimal limitPrice = new BigDecimal("200");
 
-        service.accept(new BrokerOrderRequest(7L, "AAPL", 10L, limitPrice));
+        service.accept(new BrokerOrderRequest(7L, "AAPL", 10L, limitPrice, null));
 
         List<Fill> fills = savedFills();
         assertThat(fills).allSatisfy(fill -> {
@@ -63,7 +63,7 @@ class OrderFillServiceTest {
     void fillAtIsEveryHalfSecond() {
         LocalDateTime before = LocalDateTime.now();
 
-        service.accept(new BrokerOrderRequest(7L, "AAPL", 1000L, new BigDecimal("200")));
+        service.accept(new BrokerOrderRequest(7L, "AAPL", 1000L, new BigDecimal("200"), null));
 
         LocalDateTime after = LocalDateTime.now();
         List<Fill> fills = savedFills();

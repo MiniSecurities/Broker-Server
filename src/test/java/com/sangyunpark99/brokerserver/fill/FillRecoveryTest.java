@@ -62,7 +62,7 @@ class FillRecoveryTest {
     @Test
     @DisplayName("접수 직후 체결 계획 전부가 DB에 SCHEDULED로 남고, 스케줄러가 DB만 보고 끝까지 체결·통보한다")
     void planIsDurableAndSchedulerFinishesIt() throws InterruptedException {
-        orderFillService.accept(new BrokerOrderRequest(7L, "AAPL", QUANTITY, new BigDecimal("200")));
+        orderFillService.accept(new BrokerOrderRequest(7L, "AAPL", QUANTITY, new BigDecimal("200"), null));
 
         List<Fill> plan = fillRepository.findAll();
         assertThat(plan).isNotEmpty();
