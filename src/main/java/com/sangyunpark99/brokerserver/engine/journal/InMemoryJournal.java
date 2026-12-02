@@ -21,4 +21,9 @@ public class InMemoryJournal implements Journal{
     public List<CommandRecord> getRecords() {
         return List.copyOf(records);
     }
+
+    @Override
+    public List<CommandRecord> readAll() {
+        return getRecords();
+    }
 }
