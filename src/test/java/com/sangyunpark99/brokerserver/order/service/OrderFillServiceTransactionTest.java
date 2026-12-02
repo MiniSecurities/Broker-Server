@@ -48,7 +48,7 @@ class OrderFillServiceTransactionTest {
                 .willReturn(new BigDecimal("199"))
                 .willThrow(new IllegalStateException("두 번째 체결 계획 중 장애"));
 
-        assertThatThrownBy(() -> orderFillService.accept(new BrokerOrderRequest(7L, "AAPL", 10L, new BigDecimal("200"))))
+        assertThatThrownBy(() -> orderFillService.accept(new BrokerOrderRequest(7L, "AAPL", 10L, new BigDecimal("200"), null)))
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(fillRepository.count()).isZero();

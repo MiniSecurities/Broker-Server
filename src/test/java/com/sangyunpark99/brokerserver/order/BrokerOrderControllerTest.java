@@ -60,4 +60,22 @@ class BrokerOrderControllerTest {
                 """)
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    @DisplayName("매도 주문도 202로 받는다")
+    void acceptsSellOrder() throws Exception {
+        send("""
+                {"orderId": 1, "symbol": "AAPL", "quantity": 10, "limitPrice": 200, "side": "SELL"}
+                """)
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    @DisplayName("매수/매도가 아닌 값이면 400")
+    void invalidSide() throws Exception {
+        send("""
+                {"orderId": 1, "symbol": "AAPL", "quantity": 10, "limitPrice": 200, "side": "HOLD"}
+                """)
+                .andExpect(status().isBadRequest());
+    }
 }
