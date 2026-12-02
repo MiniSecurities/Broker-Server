@@ -7,11 +7,12 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 
-public class QueuedEngine implements MatchingEngine {
+public class QueuedEngine implements MatchingEngine, AutoCloseable {
 
     private final BlockingQueue<Command> queue;
     private final Thread workerThread;
     private final QueueEngineWorker queueEngineWorker;
+    private volatile boolean closed;
 
     public QueuedEngine(OrderBook orderBook, Journal journal) {
         this.queue = new ArrayBlockingQueue<>(1000);
@@ -22,6 +23,10 @@ public class QueuedEngine implements MatchingEngine {
 
     @Override
     public List<Trade> order(Order order) {
+
+        if(closed) {
+            throw new IllegalStateException("매칭 엔진이 종료되었습니다.");
+        }
 
         OrderCommand command = new OrderCommand(new CompletableFuture<List<Trade>>(), order);
 
@@ -38,6 +43,10 @@ public class QueuedEngine implements MatchingEngine {
     @Override
     public boolean cancelOrder(String orderId) {
 
+        if(closed) {
+            throw new IllegalStateException("매칭 엔진이 종료되었습니다.");
+        }
+
         CancelCommand command = new CancelCommand(new CompletableFuture<>(), orderId);
 
         try {
@@ -48,5 +57,16 @@ public class QueuedEngine implements MatchingEngine {
         }
 
         return command.result().join();
+    }
+
+    @Override
+    public void close() throws Exception {
+        closed = true;
+        workerThread.interrupt();
+        try {
+            workerThread.join(5_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
