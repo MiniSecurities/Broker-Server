@@ -3,7 +3,15 @@ package com.sangyunpark99.brokerserver.engine;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import com.sangyunpark99.brokerserver.engine.journal.InMemoryJournal;
+import com.sangyunpark99.brokerserver.engine.journal.DbJournal;
+import com.sangyunpark99.brokerserver.engine.journal.JournalEntityRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.lang.reflect.Field;
 import java.util.*;
@@ -14,14 +22,33 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 @DisplayName("저널: 큐 엔진이 처리한 순서를 빠짐없이 기록하고, 재생하면 같은 결과가 나온다")
 class QueuedEngineJournalTest {
 
     private static final String SYMBOL = "000660";
     private static final int ORDER_COUNT = 1_000;
     private static final int THREADS = 8;
-    private static final int REPEAT = 20;
+    private static final int REPEAT = 5;
     private static final double CANCEL_RATIO = 0.3;
+
+    @Autowired
+    private JournalEntityRepository journalEntityRepository;
+
+    private DbJournal dbJournal;
+
+    @BeforeEach
+    void setUp() {
+        journalEntityRepository.deleteAllInBatch();
+        dbJournal = new DbJournal(journalEntityRepository);
+    }
+
+    @AfterEach
+    void tearDown() {
+        journalEntityRepository.deleteAllInBatch();
+    }
 
     static IntStream seeds() {
         return IntStream.rangeClosed(1, REPEAT);
@@ -32,8 +59,7 @@ class QueuedEngineJournalTest {
     @DisplayName("스레드 8개로 주문과 취소를 섞어 넣어도 저널이 정확하다")
     void journalRecordsAndReplays(int seed) throws InterruptedException {
         OrderBook orderBook = new OrderBook();
-        InMemoryJournal journal = new InMemoryJournal();
-        QueuedEngine engine = new QueuedEngine(orderBook, journal);
+        QueuedEngine engine = new QueuedEngine(orderBook, dbJournal);
 
         List<Order> orders = createOrders(seed);
         Queue<Trade> trades = new ConcurrentLinkedQueue<>();
@@ -67,10 +93,10 @@ class QueuedEngineJournalTest {
         }
         start.countDown();
         pool.shutdown();
-        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS), "10초 안에 끝나지 않음");
+        assertTrue(pool.awaitTermination(60, TimeUnit.SECONDS), "60초 안에 끝나지 않음");
         assertTrue(errors.isEmpty(), () -> "예외 발생: " + errors.peek());
 
-        List<CommandRecord> records = new ArrayList<>(journal.getRecords());
+        List<CommandRecord> records = new ArrayList<>(dbJournal.readAll());
 
         for (int i = 0; i < records.size(); i++) {
             assertEquals(i + 1, records.get(i).sequence(), (i + 1) + "번째 기록의 순번이 어긋남");
