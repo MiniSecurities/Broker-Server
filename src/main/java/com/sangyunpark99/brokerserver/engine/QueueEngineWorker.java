@@ -11,10 +11,10 @@ public class QueueEngineWorker implements Runnable{
     private long sequence;
     private boolean halted;
     private final BlockingQueue<Command> blockingQueue;
-    private final MatchingEngine orderBook;
+    private final OrderBook orderBook;
     private final Journal journal;
 
-    public QueueEngineWorker(BlockingQueue<Command> blockingQueue, MatchingEngine orderBook, Journal journal, long lastSequence) {
+    public QueueEngineWorker(BlockingQueue<Command> blockingQueue, OrderBook orderBook, Journal journal, long lastSequence) {
         this.sequence = lastSequence;
         this.blockingQueue = blockingQueue;
         this.orderBook = orderBook;
