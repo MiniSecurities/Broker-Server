@@ -2,7 +2,7 @@ package com.sangyunpark99.brokerserver.engine;
 
 import java.util.*;
 
-public class OrderBook implements MatchingEngine{
+public class OrderBook {
 
     private final TreeMap<Long, List<Order>> bids = new TreeMap<>(Collections.reverseOrder());
     private final TreeMap<Long, List<Order>> asks = new TreeMap<>();
